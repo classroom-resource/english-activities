@@ -17,15 +17,17 @@ This repo holds reusable English activities and resource makers for teachers at 
 |---|---|
 | `index.html` | Home page: a card for every activity, with a Broadland and a CNS button. **Must be kept up to date** (see below). |
 | `living-graph/index.html` | Living graph: reveal moments of a text one at a time, each with a quotation; score one or two characters from −5 to +5; build the graph together |
+| `sentence-check/` | KS2 sentence check (pupil device activity): `index.html` for pupils, `teacher.html` for the class summary, `content.js` (all questions, practice, marking and writing analysis, shared by both pages) and `style.css` |
 | `README.md` | Short public description of the site. Add each new activity to its list. |
 
 ## Kinds of activity
 
-The users are **teachers**. Pupils don't have devices, so anything pupils see is either on the board or on paper. Decide which kind a new activity is, and follow its rules as well as the "Every activity must have" rules below.
+The users are **teachers**. Most pupils don't have devices, so anything pupils see is usually on the board or on paper (the exception is pupil device activities, below). Decide which kind a new activity is, and follow its rules as well as the "Every activity must have" rules below.
 
 - **Board activities** (like the living graph): the teacher runs them at the front on the interactive whiteboard. Show one thing at a time, with big touch targets (at least 48px) and text readable from the back of the room (body at least 20pt equivalent; use `rem` sizes that scale with the screen, as the living graph does). Pupils respond on **mini whiteboards** or by talking, and the teacher records the class's answer. Support keyboard and clicker: Right/Left and Page Down/Page Up move between steps. Offer a handout for books where there is something to write or draw, and a **Copy picture** (PNG) of the result.
 - **Print makers** (e.g. role-play cards, worksheets, evidence packs): the teacher fills in a form or editor on their own computer and gets **A4 pages to print**, with a live preview that matches the printout. Printouts are black on white, survive photocopying, use cut lines and numbering where cards are cut out, and never put text below 12pt. Printing works on GitHub Pages with `window.print()` and `@media print` styles.
 - **Slide makers** (e.g. Do now makers): the teacher fills in content and gets slides for the board in each school's format: **CNS slides are 4:3** (the Humanities standardised format: Do now with date, three steps, Catch up now and +1 challenge); **Broadland slides are 16:9**. Show the slides in the page in present mode, and offer a picture of each slide to paste into PowerPoint. Only add a `.pptx` export if Simon asks.
+- **Pupil device activities** (the sentence check): added November 2026 at Simon's request, for pupils who do have devices (KS2 / transition). Each pupil works alone through one question at a time, with 48px targets, text at least 18px, an optional **Read to me** (the browser's own speech, so nothing is sent anywhere) and work saved as it happens in localStorage, several pupils per device. At the end the pupil gets feedback and practice, and **hands in a results file** (`{"sentenceCheck": 1, "pupils": [ … ]}`) or a results code (`SC1:` + base64). A separate teacher page reads the files in the browser and shows what to teach next. This is the one exception to "files hold no pupil data": the pupil's own file is how their work reaches the teacher, as in Simon's computing pages.
 - If an activity doesn't fit one kind, choose the closest and say which in its card description.
 
 ## Every activity must have
@@ -85,6 +87,13 @@ Teachers build activities in the page's editor and keep them as files in their o
 ### 5. Simon's teaching approach
 
 Where it fits, build in: close comparisons (two characters, or a character at two moments, and where the comparison breaks down), flagged misconceptions, and evidence for every judgement: in English that means a quotation.
+
+## Sentence check (KS2): how it works
+
+- **Content is data, in `sentence-check/content.js`.** `STRANDS` (seven skills, each with pupil wording, a key idea, an example and three teacher moves), `TAGS` (misconceptions, each with a teacher label and a pupil tip), `DIAG` (the 27 questions), `WRITING` (the writing task) and `PRACTICE` (a set per strand). Question types: `judge` (correct / needs fixing, with `fix` showing the corrected sentence), `choice` (every wrong option has a `tag`), `stops` (tap the gaps where full stops go; `ans` lists the word indexes a stop follows) and `write` (practice only; `check(text)` returns a message or null, and `model` must pass its own check).
+- **Changing questions:** question ids are stored in pupils' files, so never reuse an id for a different question; add new ids instead. Keep the right answer in a different position from question to question. `say: "strip"` reads a sentence aloud without its punctuation, and `say: "prompt"` reads only the instruction, so the voice never gives away a punctuation answer.
+- **Scoring:** a strand is secure at 75% or more, developing at 50–74%, focus below 50%. The boundary strand splits into **spot** (b1–b3) and **fix** (b4–b6) so the teacher can see who can't hear a run-on and who can't mend one. The writing is analysed by simple rules (`analyseWriting`): "and then" count, sentences over 25 words or with three ands, and possible comma splices. These are prompts for the teacher, never marks.
+- **Testing:** serve the folder (e.g. `python -m http.server`), and in the page's console check that every `write` model passes its `check` and every wrong option has a known tag.
 
 ## Rule: keep the home page cards up to date
 

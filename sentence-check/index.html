@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-school="bhoa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentence check: how well do you build sentences?</title>
+<link rel="stylesheet" href="style.css">
+<!-- VOICE: calm, encouraging, for KS2 pupils working on their own on a device: short sentences, one action per step.
+     IDEA: a short check of sentence control (27 questions and a piece of writing), then feedback and practice for each child.
+     LAYOUT: thin control bar, one question at a time, big touch targets; results as a short report with practice buttons. -->
+</head>
+<body>
+<div class="bar">
+  <div class="switch" role="group" aria-label="School style"><button id="sBH" aria-pressed="true">Broadland</button><button id="sCNS" aria-pressed="false">CNS</button></div>
+  <span class="app">Sentence check</span>
+  <button id="bSpeak" aria-pressed="false" class="say" title="Read each question aloud"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Read to me</button>
+  <button id="bWho" hidden>Not you?</button>
+</div>
+<main id="view" aria-live="polite"></main>
+<div class="foot">Aspiration · Respect · Kindness</div>
+
+<div class="modal" id="mCode" role="dialog" aria-modal="true" aria-labelledby="ch"><div class="sheet">
+  <h2 id="ch">Your results code</h2>
+  <ol class="steps"><li>Press <b>Copy code</b>.</li><li>Paste it where your teacher asks, for example in a Teams message.</li></ol>
+  <textarea id="code" readonly aria-label="Results code"></textarea>
+  <p id="cMsg" class="muted" aria-live="polite"></p>
+  <div class="row"><button class="primary" id="cCopy">Copy code</button><button id="cClose">Close</button></div>
+</div></div>
+
+<script src="content.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const now = () => new Date().toISOString();
+let st = { school: "bhoa", speak: false, current: "", pupils: {} };
+try { const s = JSON.parse(localStorage.getItem(PUPIL_KEY)); if (s && s.pupils) st = Object.assign(st, s); } catch (e) {}
+const save = () => { try { localStorage.setItem(PUPIL_KEY, JSON.stringify(st)); } catch (e) {} };
+const me = () => st.pupils[st.current];
+let ui = { screen: "start" };      // screen, qi, strand, pi
+let draft = null;                  // the answer being built in practice
+let pstate = null;                 // practice feedback state for the current item
+
+/* ---------- school switch ---------- */
+function setSchool(k, keep) {
+  st.school = k; document.documentElement.dataset.school = k;
+  $("#sBH").setAttribute("aria-pressed", k === "bhoa"); $("#sCNS").setAttribute("aria-pressed", k === "cns");
+  if (!keep) save();
+}
+$("#sBH").onclick = () => setSchool("bhoa"); $("#sCNS").onclick = () => setSchool("cns");
+window.addEventListener("hashchange", () => { if (location.hash === "#cns") setSchool("cns"); if (location.hash === "#broadland") setSchool("bhoa"); });
+setSchool(location.hash === "#cns" ? "cns" : location.hash === "#broadland" ? "bhoa" : (st.school || "bhoa"), true);
+
+/* ---------- read aloud (uses the device's own voice) ---------- */
+const canSpeak = "speechSynthesis" in window;
+if (!canSpeak) $("#bSpeak").hidden = true;
+$("#bSpeak").onclick = () => { st.speak = !st.speak; save(); $("#bSpeak").setAttribute("aria-pressed", st.speak); if (st.speak) readCurrent(); else speechSynthesis.cancel(); };
+$("#bSpeak").setAttribute("aria-pressed", !!st.speak);
+function speak(text) {
+  if (!canSpeak) return; speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = "en-GB"; u.rate = .9;
+  const v = speechSynthesis.getVoices().find(v => v.lang === "en-GB" && v.localService) || speechSynthesis.getVoices().find(v => v.lang === "en-GB");
+  if (v) u.voice = v; speechSynthesis.speak(u);
+}
+const plainSay = t => t.replace(/_{2,}/g, " blank ").replace(/[“”"]/g, "").replace(/…/g, ".");
+const stripSay = t => plainSay(t).replace(/[.,!?;:]/g, " ");
+function itemSpeech(it) {
+  const mode = it.say || "plain"; const f = mode === "strip" ? stripSay : plainSay;
+  let s = plainSay(it.q) + ". ";
+  if (it.text) s += (mode === "prompt" ? plainSay(it.text) : f(it.text)) + ". ";
+  if (it.type === "choice" && mode !== "prompt") s += it.opts.map((o, i) => `Choice ${i + 1}: ${f(o.t)}.`).join(" ");
+  return s;
+}
+let speakNow = null;
+function readCurrent() { if (speakNow) speak(speakNow); }
+
+/* ---------- active time ---------- */
+let lastAct = Date.now();
+["pointerdown", "keydown", "input"].forEach(e => document.addEventListener(e, () => { lastAct = Date.now(); }, true));
+setInterval(() => { const r = me(); if (r && !document.hidden && Date.now() - lastAct < 120000) { r.secs = (r.secs || 0) + 15; save(); } }, 15000);
+
+/* ---------- pupils ---------- */
+function newRecord(name, group) {
+  return { name, group, started: now(), updated: now(), secs: 0, diag: { answers: {}, done: false }, writing: { prompt: "", text: "", done: false }, practice: {} };
+}
+function touch() { const r = me(); if (r) r.updated = now(); save(); }
+$("#bWho").onclick = () => { st.current = ""; save(); go({ screen: "start" }); };
+
+/* ---------- item rendering (shared by quiz and practice) ---------- */
+function itemHTML(it, val, locked) {
+  let h = `<h1>${esc(it.q)}</h1>`;
+  if (it.type === "judge") {
+    const L = it.labels || ["Correct", "Needs fixing"];
+    h += `<div class="sentence">${esc(it.text)}</div><div class="judge" role="group" aria-label="Your answer">
+      <button data-judge="1" aria-pressed="${val === true}" ${locked ? "disabled" : ""}>${esc(L[0])}</button>
+      <button data-judge="0" aria-pressed="${val === false}" ${locked ? "disabled" : ""}>${esc(L[1])}</button></div>`;
+  } else if (it.type === "choice") {
+    if (it.text) h += `<div class="sentence">${esc(it.text).replace(/_{2,}/g, '<span aria-label="blank">______</span>')}</div>`;
+    h += `<div class="opts" role="group" aria-label="Choices">${it.opts.map((o, i) => `<button data-opt="${i}" aria-pressed="${val === i}" ${locked ? "disabled" : ""}><span class="tick" aria-hidden="true"></span><span>${esc(o.t)}</span></button>`).join("")}</div>`;
+  } else if (it.type === "stops") {
+    const set = new Set(val || []); const tk = stopsTokens(it.text);
+    h += `<p class="muted">Tap the space between two words to put a full stop there. Tap again to take it away. The capital letter is added for you.</p><div class="stops">`;
+    tk.forEach((w, i) => {
+      let x = w; if (i > 0 && set.has(i - 1)) x = x.charAt(0).toUpperCase() + x.slice(1);
+      if (set.has(i)) x = x.replace(/,$/, "");
+      h += `<span class="w">${esc(x)}`;
+      if (i < tk.length - 1) h += `<button class="gap" data-gap="${i}" aria-pressed="${set.has(i)}" aria-label="Full stop after ${esc(w.replace(/,$/, ""))}" ${locked ? "disabled" : ""}></button>`;
+      h += `</span> `;
+    });
+    h += `</div><p class="small muted">Your sentence: <span id="stopsNow">${esc(stopsRender(it.text, set))}</span></p>`;
+  } else if (it.type === "write") {
+    h += `<div class="sentence">${esc(it.text)}</div><label for="wr">Write your answer</label><textarea id="wr" style="min-height:5em" ${locked ? "disabled" : ""} spellcheck="false" autocomplete="off">${esc(val || "")}</textarea>`;
+  }
+  return h;
+}
+function bindItem(it, get, set) {
+  document.querySelectorAll("[data-judge]").forEach(b => b.onclick = () => set(b.dataset.judge === "1"));
+  document.querySelectorAll("[data-opt]").forEach(b => b.onclick = () => set(+b.dataset.opt));
+  document.querySelectorAll("[data-gap]").forEach(b => b.onclick = () => {
+    const s = new Set(get() || []); const i = +b.dataset.gap; s.has(i) ? s.delete(i) : s.add(i); set([...s].sort((a, c) => a - c));
+  });
+  const w = $("#wr"); if (w) w.oninput = () => set(w.value, true);
+}
+function sayBtn() { return canSpeak ? `<button class="say" id="bSay"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 4V5L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/></svg>Read it</button>` : ""; }
+function bindSay() { const b = $("#bSay"); if (b) b.onclick = readCurrent; }
+
+/* ---------- screens ---------- */
+function go(u) { Object.assign(ui, u); render(); window.scrollTo(0, 0); }
+function focusH1() { const h = $("main h1"); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
+function render() {
+  const r = me(); $("#bWho").hidden = !r; speakNow = null;
+  if (!r) return startScreen();
+  ({ start: startScreen, q: qScreen, write: writeScreen, results: resultsScreen, teach: teachScreen, pq: pqScreen, pdone: pdoneScreen }[ui.screen] || startScreen)();
+  bindSay(); if (st.speak && speakNow) speak(speakNow);
+}
+
+function firstUnanswered(r) { const i = DIAG.findIndex(it => r.diag.answers[it.id] === undefined); return i < 0 ? DIAG.length : i; }
+
+function startScreen() {
+  const r = me();
+  if (r) {
+    const n = Object.keys(r.diag.answers).length;
+    $("#view").innerHTML = `<h1>Welcome back, ${esc(r.name)}</h1>
+      <p>${r.diag.done ? "You have finished the sentence check." : `You have answered ${n} of ${DIAG.length} questions.`}</p>
+      <div class="row"><button class="primary" id="bGo">${r.diag.done ? "See my report" : "Carry on"}</button><button id="bOther">I'm someone else</button></div>`;
+    $("#bGo").onclick = () => r.diag.done ? go({ screen: r.writing.done ? "results" : "write" }) : go({ screen: "q", qi: firstUnanswered(r) });
+    $("#bOther").onclick = () => { st.current = ""; save(); go({ screen: "start" }); };
+    focusH1(); return;
+  }
+  const others = Object.values(st.pupils);
+  $("#view").innerHTML = `<h1>Sentence check: how well do you build sentences?</h1>
+    <div class="key"><p>This is <b>not a test</b>. It shows what you already do well with sentences, and what to practise next.</p>
+    <ol class="steps"><li><b>Part 1:</b> answer ${DIAG.length} short questions. There's no rush.</li><li><b>Part 2:</b> write a few sentences about something that happened to you.</li><li><b>Part 3:</b> see your report and practise.</li></ol></div>
+    <label for="nm">Your first name and the first letter of your surname</label><input type="text" id="nm" autocomplete="off" placeholder="For example: Amira K">
+    <label for="gp">Your class</label><input type="text" id="gp" autocomplete="off" placeholder="For example: 6B">
+    <p id="nMsg" class="wrong" aria-live="polite"></p>
+    <div class="row"><button class="primary" id="bStart">Start</button></div>
+    ${others.length ? `<h2>Already started on this computer?</h2><div class="row">${others.map(o => `<button data-who="${esc(pupilKey(o))}">${esc(o.name)}${o.group ? " (" + esc(o.group) + ")" : ""}</button>`).join("")}</div>` : ""}`;
+  $("#bStart").onclick = () => {
+    const name = $("#nm").value.trim().slice(0, 60), group = $("#gp").value.trim().slice(0, 30);
+    if (!name) { $("#nMsg").textContent = "Type your name first."; $("#nm").focus(); return; }
+    const rec = newRecord(name, group); const k = pupilKey(rec);
+    if (!st.pupils[k]) st.pupils[k] = rec;
+    st.current = k; save(); go({ screen: "q", qi: firstUnanswered(st.pupils[k]) });
+  };
+  $("#nm").onkeydown = $("#gp").onkeydown = e => { if (e.key === "Enter") $("#bStart").click(); };
+  document.querySelectorAll("[data-who]").forEach(b => b.onclick = () => { st.current = b.dataset.who; save(); go({ screen: "start" }); });
+}
+
+function qScreen() {
+  const r = me(); const i = Math.min(ui.qi || 0, DIAG.length - 1); const it = DIAG[i];
+  const val = r.diag.answers[it.id];
+  $("#view").innerHTML = `<div class="prog"><span>Part 1 · Question ${i + 1} of ${DIAG.length}</span><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${Math.round(i / DIAG.length * 100)}%"></span></span>${sayBtn()}</div>
+    ${itemHTML(it, val)}
+    <div class="spread"><button id="bBack" ${i === 0 ? "disabled" : ""}>Back</button><button class="primary" id="bNext" ${val === undefined ? "disabled" : ""}>${i === DIAG.length - 1 ? "Finish part 1" : "Next"}</button></div>`;
+  speakNow = itemSpeech(it);
+  bindItem(it, () => r.diag.answers[it.id], v => {
+    if (it.type === "stops" && !v.length) delete r.diag.answers[it.id]; else r.diag.answers[it.id] = v;
+    touch(); const y = window.scrollY; qScreen(); bindSay(); window.scrollTo(0, y);
+  });
+  $("#bBack").onclick = () => go({ screen: "q", qi: i - 1 });
+  $("#bNext").onclick = () => {
+    if (i < DIAG.length - 1) go({ screen: "q", qi: i + 1 });
+    else { r.diag.done = true; touch(); go({ screen: "write" }); }
+  };
+  if (document.activeElement === document.body) focusH1();
+}
+
+function writeScreen() {
+  const r = me(); const w = r.writing;
+  const n = H.words(w.text).length;
+  $("#view").innerHTML = `<div class="prog"><span>Part 2 · Your writing</span></div>
+    <h1>Write about something that happened to you</h1>
+    <ol class="steps"><li>Choose a title.</li><li>${esc(WRITING.ask)}</li><li>Press <b>I've finished</b>.</li></ol>
+    <div class="opts" role="group" aria-label="Choose a title">${WRITING.prompts.map((p, i) => `<button data-p="${i}" aria-pressed="${w.prompt === p}"><span class="tick" aria-hidden="true"></span><span>${esc(p)}</span></button>`).join("")}</div>
+    <label for="story">Your writing</label><textarea id="story" spellcheck="false" autocomplete="off">${esc(w.text)}</textarea>
+    <p class="muted small" id="wc">${n} words</p>
+    <div class="spread"><button id="bBack">Back to part 1</button><div class="row"><button id="bSkip">I can't do this now</button><button class="primary" id="bDone" ${n < 15 || !w.prompt ? "disabled" : ""}>I've finished</button></div></div>
+    <p class="small muted" id="wHint">${!w.prompt ? "Choose a title first." : n < 15 ? "Write at least 5 sentences." : ""}</p>`;
+  speakNow = "Write about something that happened to you. Choose a title. " + WRITING.ask;
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => { w.prompt = WRITING.prompts[+b.dataset.p]; touch(); const t = $("#story").value; writeScreen(); bindSay(); $("#story").value = t; });
+  $("#story").oninput = e => {
+    w.text = e.target.value.slice(0, 6000); touch(); const k = H.words(w.text).length;
+    $("#wc").textContent = k + " words"; $("#bDone").disabled = k < 15 || !w.prompt;
+    $("#wHint").textContent = !w.prompt ? "Choose a title first." : k < 15 ? "Write at least 5 sentences." : "";
+  };
+  $("#bBack").onclick = () => go({ screen: "q", qi: DIAG.length - 1 });
+  $("#bSkip").onclick = () => { w.done = false; w.skipped = true; touch(); go({ screen: "results" }); };
+  $("#bDone").onclick = () => { w.done = true; w.skipped = false; w.stats = analyseWriting(w.text); touch(); go({ screen: "results" }); };
+  focusH1();
+}
+
+function exampleFor(r, sid) {
+  /* the first quiz question in this strand the pupil got wrong: their answer and a better one */
+  for (const it of DIAG.filter(x => x.s === sid)) {
+    const a = r.diag.answers[it.id]; if (a === undefined) continue;
+    const m = markItem(it, a); if (m.ok) continue;
+    let mine = answerText(it, a), better = rightText(it);
+    if (it.type === "judge") { mine = `“${esc(it.text)}” is ${esc(mine.toLowerCase())}`; better = it.ans ? esc(it.fix || "It is correct.") : esc(it.fix || better); return { mine, better, tag: m.tags[0] }; }
+    return { mine: esc(mine), better: esc(better), tag: m.tags[0], raw: true };
+  }
+  return null;
+}
+
+function resultsScreen() {
+  const r = me(); const sc = scoreRecord(r); const plan = practicePlan(r);
+  const strong = STRANDS.filter(s => sc[s.id].status === "secure");
+  const wf = r.writing.done ? writingFeedback(analyseWriting(r.writing.text)) : null;
+  const doneSets = STRANDS.filter(s => r.practice[s.id] && r.practice[s.id].done).length;
+  let h = `<h1>Your sentence report, ${esc(r.name)}</h1>`;
+  if (!r.diag.done) h += `<div class="box"><p>You haven't finished part 1 yet.</p><button class="primary" id="bMore">Carry on with part 1</button></div>`;
+  h += `<h2>What you do well</h2>`;
+  if (strong.length) h += `<ul>${strong.map(s => `<li><b>${esc(s.name)}.</b> ${esc(s.can)}</li>`).join("")}</ul>`;
+  else h += `<p>You've made a start on every skill. Your practice below will help you get stronger.</p>`;
+  if (wf && wf.good.length) h += `<ul>${wf.good.map(g => `<li>${esc(g)}</li>`).join("")}</ul>`;
+  h += `<h2>Your next steps</h2>`;
+  if (!plan.length) h += `<p>Brilliant: you're strong in every skill. Try any practice below to keep sharp, or ask your teacher for a challenge.</p>`;
+  plan.slice(0, 3).forEach((p, n) => {
+    const s = STRAND[p.id]; const ex = p.why === "quiz" ? exampleFor(r, p.id) : null; const pr = r.practice[p.id];
+    h += `<div class="box"><h3>${n + 1}. ${esc(s.name)}</h3><p>${esc(s.target)}</p>
+      ${p.why === "writing" ? `<p class="muted">Your writing shows this is worth practising.</p>` : ""}
+      ${ex ? `<p class="small">In the quiz you chose: <span class="wrong">${ex.mine}</span><br>A better answer: <span class="right">${ex.better}</span></p>${ex.tag && TAGS[ex.tag] ? `<p class="small"><b>Remember:</b> ${esc(TAGS[ex.tag].tip)}</p>` : ""}` : ""}
+      <button class="primary" data-prac="${p.id}">${pr && pr.done ? "Practise again" : pr ? "Carry on practising" : "Practise this"}</button>${pr && pr.done ? ` <span class="st secure">● Practice done</span>` : ""}</div>`;
+  });
+  if (wf && wf.next.length) h += `<h2>About your writing</h2><ul>${wf.next.map(g => `<li>${esc(g)}</li>`).join("")}</ul>`;
+  else if (!r.writing.done) h += `<h2>About your writing</h2><p>You didn't do the writing yet. <button id="bWrite">Do my writing</button></p>`;
+  h += `<h2>All the skills</h2>`;
+  STRANDS.forEach(s => {
+    const x = sc[s.id]; const stt = x.status;
+    h += `<div class="tile"><span class="mark" aria-hidden="true">${stt ? STATUS_MARK[stt] : "–"}</span><span><b>${esc(s.name)}</b></span>
+      <span class="st ${stt || ""}">${stt ? STATUS_PUPIL[stt] : "Not done"}</span>
+      <span class="eg">${x.answered ? `${x.right} of ${x.total} right` : ""}${r.practice[s.id] && r.practice[s.id].done ? " · practice done" : ""} · <button data-prac="${s.id}" style="min-height:40px">Practise</button></span></div>`;
+  });
+  h += `<h2>Hand in your results</h2>
+    <ol class="steps"><li>Press <b>Save my results file</b>.</li><li>Hand the file in where your teacher asks, for example on Teams.</li></ol>
+    <p class="small muted">Your results are also kept on this computer. If downloads don't work, use <b>Get a results code</b> instead.</p>
+    <div class="row"><button class="primary" id="bFile">Save my results file</button><button id="bCode">Get a results code</button></div><p id="hMsg" aria-live="polite"></p>`;
+  $("#view").innerHTML = h;
+  speakNow = `Your sentence report. ${strong.length ? "You do well at: " + strong.map(s => s.name).join(", ") + "." : ""} ${plan.length ? "Your next step: " + STRAND[plan[0].id].target : ""}`;
+  const m = $("#bMore"); if (m) m.onclick = () => go({ screen: "q", qi: firstUnanswered(r) === DIAG.length ? 0 : firstUnanswered(r) });
+  const bw = $("#bWrite"); if (bw) bw.onclick = () => go({ screen: "write" });
+  document.querySelectorAll("[data-prac]").forEach(b => b.onclick = () => go({ screen: "teach", strand: b.dataset.prac }));
+  $("#bFile").onclick = () => download(`Sentence check - ${r.name.replace(/[^\w\s-]/g, "").trim() || "pupil"}${r.group ? " " + r.group.replace(/[^\w\s-]/g, "") : ""}.json`, { sentenceCheck: SC_VERSION, pupils: [r] });
+  $("#bCode").onclick = () => { $("#code").value = encodeCode({ sentenceCheck: SC_VERSION, pupils: [r] }); $("#cMsg").textContent = ""; $("#mCode").classList.add("open"); $("#cCopy").focus(); };
+  focusH1();
+}
+
+/* ---------- practice ---------- */
+function pset(sid) { const r = me(); if (!r.practice[sid]) r.practice[sid] = { items: {}, done: false }; return r.practice[sid]; }
+function teachScreen() {
+  const s = STRAND[ui.strand];
+  $("#view").innerHTML = `<div class="prog"><span>Practice · ${esc(s.name)}</span>${sayBtn()}</div><h1>${esc(s.name)}</h1>
+    <div class="key"><p>${md(s.key)}</p></div>
+    <h2>Example</h2>
+    <p><span class="wrong">✗ Not quite:</span> ${esc(s.wrong)}</p>
+    ${s.right.map(x => `<p><span class="right">✓ Better:</span> ${esc(x)}</p>`).join("")}
+    <div class="box"><p><b>Tip:</b> ${md(s.tip)}</p></div>
+    <div class="spread"><button id="bBack">Back to my report</button><button class="primary" id="bGo">Start practice (${PRACTICE[s.id].length} questions)</button></div>`;
+  speakNow = s.key.replace(/\*\*/g, "") + " For example, not quite: " + plainSay(s.wrong) + ". Better: " + s.right.map(plainSay).join(". Or: ") + ". " + s.tip.replace(/\*\*/g, "");
+  $("#bBack").onclick = () => go({ screen: "results" });
+  $("#bGo").onclick = () => { const p = pset(s.id); const i = PRACTICE[s.id].findIndex(it => !(p.items[it.id] && p.items[it.id].done)); startPq(s.id, i < 0 ? 0 : i); };
+  focusH1();
+}
+function startPq(sid, i) { draft = null; pstate = null; go({ screen: "pq", strand: sid, pi: i }); }
+function pqScreen() {
+  const sid = ui.strand, list = PRACTICE[sid], i = ui.pi, it = list[i], p = pset(sid);
+  const rec = p.items[it.id] || (p.items[it.id] = { first: false, tries: 0, shown: false, done: false, tags: [] });
+  const locked = !!pstate && (pstate.ok || pstate.shown);
+  let h = `<div class="prog"><span>Practice · ${esc(STRAND[sid].name)} · ${i + 1} of ${list.length}</span><span class="track" aria-hidden="true"><span class="fill" style="display:block;width:${Math.round(i / list.length * 100)}%"></span></span>${sayBtn()}</div>`;
+  h += itemHTML(it, draft, locked);
+  if (pstate) {
+    if (pstate.ok) h += `<div class="fb ok" role="status"><b class="h">✓ ${rec.tries ? "Got it." : "Yes, first time."}</b>${esc(pstate.fb || "")}</div>`;
+    else if (pstate.shown) h += `<div class="fb show" role="status"><b class="h">Here's ${it.type === "write" ? "an example" : "the answer"}</b>${esc(rightText(it)).replace(/\s{2}Or:\s*/g, "<br><b>Or:</b> ")}${it.fb ? `<br>${esc(it.fb)}` : ""}</div>`;
+    else h += `<div class="fb no" role="status"><b class="h">✗ Not yet. Try again.</b>${esc(pstate.fb || "")}</div>`;
+  }
+  const canShow = pstate && !pstate.ok && !pstate.shown && rec.tries >= (it.type === "write" ? 1 : 2);
+  h += `<div class="spread"><button id="bBack">Back to my report</button><div class="row">
+    ${canShow ? `<button id="bShow">${it.type === "write" ? "Show me an example" : "Show me the answer"}</button>` : ""}
+    ${locked ? `<button class="primary" id="bNext">${i === list.length - 1 ? "Finish" : "Next"}</button>` : `<button class="primary" id="bCheck" ${draft === null || draft === "" || (Array.isArray(draft) && !draft.length) ? "disabled" : ""}>Check</button>`}</div></div>`;
+  $("#view").innerHTML = h;
+  speakNow = itemSpeech(it);
+  bindItem(it, () => draft, (v, typing) => {
+    draft = v; if (pstate && !pstate.ok && !pstate.shown) pstate = null;
+    if (typing) { const c = $("#bCheck"); if (c) c.disabled = !String(v).trim(); return; }
+    const y = window.scrollY; pqScreen(); bindSay(); window.scrollTo(0, y);
+  });
+  const ck = $("#bCheck");
+  if (ck) ck.onclick = () => {
+    const m = markItem(it, draft);
+    if (m.ok) { rec.done = true; if (!rec.tries) rec.first = true; const o = it.type === "choice" ? it.opts[draft] : null; pstate = { ok: true, fb: (o && o.fb) || it.fb || "" }; }
+    else {
+      rec.tries++; m.tags.forEach(t => { if (!rec.tags.includes(t)) rec.tags.push(t); });
+      const o = it.type === "choice" ? it.opts[draft] : null;
+      pstate = { ok: false, fb: m.msg || (o && o.fb) || (m.tags[0] && TAGS[m.tags[0]] ? TAGS[m.tags[0]].tip : STRAND[sid].tip.replace(/\*\*/g, "")) };
+    }
+    touch(); const y = window.scrollY; pqScreen(); bindSay(); window.scrollTo(0, y);
+  };
+  const sh = $("#bShow"); if (sh) sh.onclick = () => { rec.shown = true; rec.done = true; pstate = { shown: true }; touch(); pqScreen(); bindSay(); };
+  const nx = $("#bNext"); if (nx) { nx.onclick = () => { if (i < list.length - 1) startPq(sid, i + 1); else { p.done = true; touch(); go({ screen: "pdone" }); } }; nx.focus(); }
+  $("#bBack").onclick = () => go({ screen: "results" });
+  const w = $("#wr"); if (w && !locked && document.activeElement === document.body) w.focus();
+}
+function pdoneScreen() {
+  const sid = ui.strand, p = pset(sid), list = PRACTICE[sid];
+  const first = list.filter(it => p.items[it.id] && p.items[it.id].first).length;
+  $("#view").innerHTML = `<h1>Practice done: ${esc(STRAND[sid].name)}</h1>
+    <div class="key"><p>You got <b>${first} of ${list.length}</b> right first time.</p><p>${first >= list.length - 1 ? "Excellent. Use this in your next piece of writing." : "Good effort. Try this set again another day, and look out for it in your writing."}</p></div>
+    <div class="box"><p><b>Remember:</b> ${esc(STRAND[sid].target)}</p></div>
+    <div class="row"><button class="primary" id="bRep">Back to my report</button><button id="bAgain">Do this set again</button></div>
+    <p class="muted">When you've finished practising, save your results file again so your teacher sees your practice.</p>`;
+  speakNow = `Practice done. You got ${first} of ${list.length} right first time.`;
+  $("#bRep").onclick = () => go({ screen: "results" });
+  $("#bAgain").onclick = () => { st.pupils[st.current].practice[sid] = { items: {}, done: false }; touch(); startPq(sid, 0); };
+  focusH1();
+}
+
+/* ---------- hand in ---------- */
+let dl = null; try { window.claude?.use?.("downloads").then(d => { dl = d; }).catch(() => {}); } catch (e) {}
+function download(name, obj) {
+  const msg = t => { const m = $("#hMsg"); if (m) m.textContent = t; };
+  if (dl) { dl.save({ filename: name, data: JSON.stringify(obj, null, 2) }).then(() => msg(`Saved as ${name}. Now hand it in.`), () => msg("The download was blocked. Use Get a results code instead.")); return; }
+  try {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+    msg(`Saved as "${name}" in your Downloads folder. Now hand it in.`);
+  } catch (e) { msg("Downloads are blocked here. Use Get a results code instead."); }
+}
+$("#cCopy").onclick = async () => { try { await navigator.clipboard.writeText($("#code").value); $("#cMsg").textContent = "Copied. Now paste it where your teacher asks."; } catch (e) { $("#code").select(); $("#cMsg").textContent = "Select the code and copy it with Ctrl+C."; } };
+$("#cClose").onclick = () => $("#mCode").classList.remove("open");
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#mCode").classList.remove("open"); });
+
+/* keep the "Leave site?" warning off: work is saved as it happens */
+if (canSpeak) speechSynthesis.onvoiceschanged = () => {};
+go({ screen: "start" });
+</script>
+</body>
+</html>

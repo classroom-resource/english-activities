@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en-GB" data-school="bhoa">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentence check: class summary</title>
+<link rel="stylesheet" href="style.css">
+<style>
+main{max-width:1200px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.need{background:var(--plain);border:2px solid var(--line);border-radius:14px;padding:.9rem 1.1rem}
+.need h3{margin:.1em 0 .2em;color:var(--deep)}
+.pill{display:inline-block;font-weight:700;border:2px solid currentColor;border-radius:999px;padding:0 .6em;font-size:.85rem;margin-left:.3em}
+.pill.whole{color:var(--bad)}.pill.group{color:var(--warn)}.pill.ok{color:var(--good)}
+.need ul{margin:.3em 0;padding-left:1.2em}
+.names{font-size:.92rem}
+td.c{text-align:center;white-space:nowrap}
+td button.link{min-height:36px;padding:.1em .5em;font-weight:700;white-space:nowrap}
+.sheet{max-width:860px}
+.story{white-space:pre-wrap;background:var(--plain);border:2px solid var(--line);border-radius:10px;padding:.6rem .8rem}
+.flag{font-weight:700;color:var(--bad)}
+.tbl{overflow-x:auto}
+@media print{
+  .bar,.foot,.noprint,button{display:none!important}
+  :root{color-scheme:light}
+  body{background:#fff;color:#000;font-size:12pt}
+  .need,.box,.key{break-inside:avoid;border-color:#000;background:#fff}
+  th{background:#eee}
+  h1,h2,h3{color:#000}
+  .st.secure,.st.developing,.st.focus,.pill{color:#000}
+}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="switch" role="group" aria-label="School style"><button id="sBH" aria-pressed="true">Broadland</button><button id="sCNS" aria-pressed="false">CNS</button></div>
+  <span class="app">Sentence check · class summary</span>
+  <label class="noprint" style="margin:0"><span class="sr">Add results files</span><input type="file" id="fIn" accept=".json" multiple hidden><button id="bFiles" type="button">Add results files</button></label>
+  <button id="bPaste">Paste codes</button>
+  <button id="bLocal">Results on this computer</button>
+  <button id="bPrint">Print summary</button>
+  <button id="bSave">Save class file</button>
+  <button id="bClear">Clear</button>
+</div>
+<main id="view"></main>
+<div class="foot">Aspiration · Respect · Kindness</div>
+
+<div class="modal" id="mPaste" role="dialog" aria-modal="true" aria-labelledby="ph"><div class="sheet">
+  <h2 id="ph">Paste results codes</h2>
+  <ol class="steps"><li>Copy the codes pupils sent you (each starts with SC1:).</li><li>Paste them all into the box, one per line.</li><li>Press <b>Add</b>.</li></ol>
+  <textarea id="pIn" aria-label="Results codes"></textarea>
+  <p id="pMsg" aria-live="polite"></p>
+  <div class="row"><button class="primary" id="pAdd">Add</button><button id="pClose">Close</button></div>
+</div></div>
+<div class="modal" id="mPupil" role="dialog" aria-modal="true" aria-labelledby="dh"><div class="sheet" id="pupilSheet"></div></div>
+
+<script src="content.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+let tst = { school: "bhoa", pupils: {} };
+try { const s = JSON.parse(localStorage.getItem(TEACHER_KEY)); if (s && s.pupils) { tst = Object.assign(tst, s); for (const k in tst.pupils) { const c = cleanRecord(tst.pupils[k]); if (c) tst.pupils[k] = c; else delete tst.pupils[k]; } } } catch (e) {}
+const save = () => { try { localStorage.setItem(TEACHER_KEY, JSON.stringify(tst)); } catch (e) {} };
+let msg = "";
+
+function setSchool(k, keep) { tst.school = k; document.documentElement.dataset.school = k; $("#sBH").setAttribute("aria-pressed", k === "bhoa"); $("#sCNS").setAttribute("aria-pressed", k === "cns"); if (!keep) save(); }
+$("#sBH").onclick = () => setSchool("bhoa"); $("#sCNS").onclick = () => setSchool("cns");
+window.addEventListener("hashchange", () => { if (location.hash === "#cns") setSchool("cns"); if (location.hash === "#broadland") setSchool("bhoa"); });
+setSchool(location.hash === "#cns" ? "cns" : location.hash === "#broadland" ? "bhoa" : (tst.school || "bhoa"), true);
+
+/* ---------- adding results ---------- */
+function addPupils(list) {
+  let added = 0, updated = 0, same = 0;
+  for (const raw of list) {
+    const r = cleanRecord(raw); if (!r) continue;
+    const k = pupilKey(r), old = tst.pupils[k];
+    if (!old) { tst.pupils[k] = r; added++; continue; }
+    const a = progressAmount(r), b = progressAmount(old);
+    if (a > b || (a === b && r.updated > old.updated)) { tst.pupils[k] = r; updated++; } else same++;
+  }
+  save(); return { added, updated, same };
+}
+function report(res, bad) {
+  const parts = [];
+  if (res.added) parts.push(`Added ${res.added} pupil${res.added > 1 ? "s" : ""}.`);
+  if (res.updated) parts.push(`Updated ${res.updated} with newer work.`);
+  if (res.same) parts.push(`${res.same} already up to date.`);
+  if (bad) parts.push(`${bad} could not be read (not a sentence check results file or code).`);
+  return parts.join(" ") || "Nothing new to add.";
+}
+function fromEnvelope(o) {
+  if (!o || typeof o !== "object" || o.sentenceCheck !== 1 || !Array.isArray(o.pupils)) throw new Error("not ours");
+  return o.pupils;
+}
+$("#bFiles").onclick = () => $("#fIn").click();
+$("#fIn").onchange = async e => {
+  let all = [], bad = 0;
+  for (const f of e.target.files) { try { all = all.concat(fromEnvelope(JSON.parse(await f.text()))); } catch (err) { bad++; } }
+  msg = report(addPupils(all), bad); e.target.value = ""; render();
+};
+$("#bPaste").onclick = () => { $("#pIn").value = ""; $("#pMsg").textContent = ""; $("#mPaste").classList.add("open"); $("#pIn").focus(); };
+$("#pClose").onclick = () => $("#mPaste").classList.remove("open");
+$("#pAdd").onclick = () => {
+  const codes = $("#pIn").value.split(/(?=SC1:)/).map(s => s.trim()).filter(Boolean);
+  let all = [], bad = 0;
+  for (const c of codes) { try { all = all.concat(fromEnvelope(decodeCode(c))); } catch (e) { bad++; } }
+  msg = report(addPupils(all), bad); $("#pMsg").textContent = msg; render();
+};
+$("#bLocal").onclick = () => {
+  let list = [];
+  try { const s = JSON.parse(localStorage.getItem(PUPIL_KEY)); if (s && s.pupils) list = Object.values(s.pupils); } catch (e) {}
+  msg = list.length ? report(addPupils(list), 0) : "No pupils have used the sentence check in this browser on this computer.";
+  render();
+};
+$("#bPrint").onclick = () => window.print();
+$("#bClear").onclick = () => { if (!Object.keys(tst.pupils).length) return; if (confirm("Remove all pupils from this summary? Pupils' own files are not affected.")) { tst.pupils = {}; save(); msg = "Cleared."; render(); } };
+let dl = null; try { window.claude?.use?.("downloads").then(d => { dl = d; }).catch(() => {}); } catch (e) {}
+$("#bSave").onclick = () => {
+  const list = Object.values(tst.pupils); if (!list.length) { msg = "Add some results first."; render(); return; }
+  const name = "Sentence check - class results.json", data = JSON.stringify({ sentenceCheck: SC_VERSION, pupils: list }, null, 2);
+  if (dl) { dl.save({ filename: name, data }).then(() => { msg = `Saved as ${name}.`; render(); }, () => { msg = "The download was blocked."; render(); }); return; }
+  const url = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+  msg = `Saved as "${name}" in your Downloads. Keep it in OneDrive; add it again here to carry on.`; render();
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".modal.open").forEach(m => m.classList.remove("open")); });
+
+/* ---------- analysis ---------- */
+const disp = r => r.name + (r.group ? " (" + r.group + ")" : "");
+function analyse() {
+  const pupils = Object.values(tst.pupils).sort((a, b) => a.name.localeCompare(b.name));
+  const rows = pupils.map(r => ({ r, sc: scoreRecord(r), w: r.writing.done ? analyseWriting(r.writing.text) : null }));
+  const strands = STRANDS.map(s => {
+    const focus = [], dev = [], secure = [], tags = {};
+    rows.forEach(x => {
+      const v = x.sc[s.id]; if (!v.status) return;
+      ({ focus, developing: dev, secure })[v.status].push(x.r);
+      Object.keys(v.tags).forEach(t => { (tags[t] = tags[t] || []).push(x.r); });
+    });
+    const assessed = focus.length + dev.length + secure.length;
+    const need = focus.length + dev.length;
+    const scope = !assessed ? "none" : need / assessed >= .5 ? "whole" : need ? "group" : "ok";
+    return { s, focus, dev, secure, tags, assessed, need, scope, weight: focus.length * 2 + dev.length };
+  });
+  return { pupils, rows, strands };
+}
+
+/* ---------- rendering ---------- */
+const st = s => s ? `<span class="st ${s}"><span aria-hidden="true">${STATUS_MARK[s]}</span> ${STATUS_WORD[s]}</span>` : `<span class="muted">–</span>`;
+const nameList = list => list.length ? list.map(r => esc(disp(r))).join(", ") : "<span class=muted>none</span>";
+function render() {
+  const A = analyse();
+  let h = `<h1>Sentence check: what does the class need next?</h1>`;
+  if (msg) h += `<p class="box noprint" role="status">${esc(msg)}</p>`;
+  if (!A.pupils.length) {
+    h += `<div class="key"><h2 style="margin-top:0">How to collect results</h2><ol class="steps">
+      <li>Pupils open the <a href="./">sentence check</a> on a device and work through it (about 25 minutes).</li>
+      <li>At the end, each pupil presses <b>Save my results file</b> and hands it in (for example on Teams). If downloads are blocked, they press <b>Get a results code</b> and paste it to you instead.</li>
+      <li>Here, press <b>Add results files</b> and choose all the files at once, or <b>Paste codes</b>.</li>
+      <li>If pupils used this computer, press <b>Results on this computer</b>.</li></ol>
+      <p>Nothing is uploaded. The files are read in this browser only.</p></div>`;
+    $("#view").innerHTML = h; return;
+  }
+  const finished = A.pupils.filter(r => r.diag.done).length, wrote = A.pupils.filter(r => r.writing.done).length;
+  h += `<p>${A.pupils.length} pupil${A.pupils.length > 1 ? "s" : ""} · ${finished} finished the questions · ${wrote} did the writing. <span class="muted">Secure = 75% or more; developing = 50–74%; focus = below 50%.</span></p>`;
+
+  /* priorities */
+  const ranked = A.strands.filter(x => x.need).sort((a, b) => b.weight - a.weight || STRANDS.indexOf(a.s) - STRANDS.indexOf(b.s));
+  const whole = ranked.filter(x => x.scope === "whole");
+  h += `<div class="key"><h2 style="margin-top:0">Start here</h2>`;
+  if (!ranked.length) h += `<p>Every pupil is secure on every skill in the questions. Look at the writing section below to check the skills carry over into their own writing.</p>`;
+  else {
+    h += `<ol class="steps">`;
+    if (whole.length) h += `<li><b>Whole class:</b> ${whole.slice(0, 2).map(x => `${esc(x.s.name.toLowerCase())} (${x.need} of ${x.assessed} not yet secure)`).join("; and ")}.</li>`;
+    const groups = ranked.filter(x => x.scope === "group").slice(0, 3);
+    if (groups.length) h += `<li><b>Small groups:</b> ${groups.map(x => `${esc(x.s.name.toLowerCase())} (${x.need} pupil${x.need > 1 ? "s" : ""})`).join("; ")}.</li>`;
+    h += `<li>Each pupil has their own practice set for their weakest skills. Ask them to finish it and hand in their file again, so you can see progress.</li></ol>`;
+  }
+  h += `</div>`;
+
+  /* run-ons: spotting vs fixing */
+  const notSpot = [], notFix = [], both = [];
+  A.rows.forEach(x => {
+    const b = x.sc.bound; if (b.answered < 6) return;
+    const spot = b.spot.right >= 2, fix = b.fix.right >= 2;
+    if (!spot && !fix) both.push(x.r); else if (!spot) notSpot.push(x.r); else if (!fix) notFix.push(x.r);
+  });
+  h += `<h2>Run-on sentences: spotting and fixing</h2><div class="grid2">
+    <div class="need"><h3>Doesn't spot them or fix them</h3><p class="names">${nameList(both)}</p><p class="small">Start with awareness: count the ideas, and the read-aloud check.</p></div>
+    <div class="need"><h3>Fixes them but doesn't spot them</h3><p class="names">${nameList(notSpot)}</p><p class="small">They can place a full stop when told there's a problem. Build the habit of checking: proofread with a partner and read aloud.</p></div>
+    <div class="need"><h3>Spots them but can't fix them</h3><p class="names">${nameList(notFix)}</p><p class="small">They hear the problem but don't know where the boundary goes. Model three ways to fix one run-on.</p></div></div>`;
+
+  /* strand by strand */
+  h += `<h2>Skill by skill, most needed first</h2><div class="grid2">`;
+  const order = [...A.strands].sort((a, b) => b.weight - a.weight || STRANDS.indexOf(a.s) - STRANDS.indexOf(b.s));
+  for (const x of order) {
+    const pill = { whole: `<span class="pill whole">Whole class</span>`, group: `<span class="pill group">Small group</span>`, ok: `<span class="pill ok">Secure</span>`, none: "" }[x.scope];
+    const slips = Object.entries(x.tags).sort((a, b) => b[1].length - a[1].length).slice(0, 3);
+    h += `<div class="need"><h3>${esc(x.s.name)} ${pill}</h3><p class="small muted">${esc(x.s.term)}</p>
+      <p><b>Focus (${x.focus.length}):</b> <span class="names">${nameList(x.focus)}</span><br><b>Developing (${x.dev.length}):</b> <span class="names">${nameList(x.dev)}</span><br><b>Secure:</b> ${x.secure.length}</p>
+      ${slips.length ? `<p><b>Common slips</b></p><ul>${slips.map(([t, l]) => `<li>${esc(TAGS[t] ? TAGS[t].label : t)}: ${l.length} pupil${l.length > 1 ? "s" : ""}</li>`).join("")}</ul>` : ""}
+      ${x.need ? `<p><b>What to do</b></p><ul>${x.s.moves.map(m => `<li>${md(m)}</li>`).join("")}</ul>` : ""}</div>`;
+  }
+  h += `</div>`;
+
+  /* writing */
+  const wr = A.rows.filter(x => x.w);
+  if (wr.length) {
+    const gap = wr.filter(x => (x.sc.bound.status === "secure" && (x.w.longRuns.length || x.w.splices.length || (x.w.sentences === 1 && x.w.words > 30))) || (x.sc.link.status === "secure" && x.w.andThen >= 2));
+    h += `<h2>In their own writing</h2>
+      <p class="small muted">Counted automatically, so treat these as prompts to look, not marks. A "possible run-on" is a sentence over 25 words or with three or more ands; a "possible comma splice" is a comma followed by I, he, she, we, they or it that may be joining two sentences.</p>`;
+    if (gap.length) h += `<div class="box"><p><b>Knows it but doesn't use it yet:</b> ${nameList(gap.map(x => x.r))}. These pupils are secure in the questions but their writing still shows run-ons or "and then" chains. They need a proofreading habit, not reteaching.</p></div>`;
+    h += `<div class="tbl"><table><thead><tr><th>Pupil</th><th>Sentences</th><th>Words per sentence</th><th>Longest</th><th>"and then"</th><th>Possible run-ons</th><th>Possible comma splices</th><th>Sentences starting with a time word</th><th>Joining words used</th></tr></thead><tbody>`;
+    wr.forEach(x => {
+      const w = x.w, k = pupilKey(x.r);
+      h += `<tr><td><button class="link" data-p="${esc(k)}">${esc(disp(x.r))}</button></td><td class="c">${w.sentences}</td><td class="c">${w.avg}</td><td class="c">${w.longest}${w.longest > 25 ? ` <span class="flag">!</span>` : ""}</td>
+        <td class="c">${w.andThen}${w.andThen >= 2 ? ` <span class="flag">!</span>` : ""}</td><td class="c">${w.longRuns.length}</td><td class="c">${w.splices.length}</td><td class="c">${w.timeStarts}</td><td>${esc(w.conj.join(", ")) || "<span class=muted>none</span>"}</td></tr>`;
+    });
+    h += `</tbody></table></div><p class="small muted">! marks a number worth looking at. Click a name to read the writing.</p>`;
+  }
+
+  /* class grid */
+  h += `<h2>Every pupil</h2><div class="tbl"><table><thead><tr><th>Pupil</th>${STRANDS.map(s => `<th>${esc(s.name)}</th>`).join("")}<th>Practice done</th><th>Minutes</th></tr></thead><tbody>`;
+  A.rows.forEach(x => {
+    const k = pupilKey(x.r); const done = STRANDS.filter(s => x.r.practice[s.id] && x.r.practice[s.id].done).map(s => s.name);
+    h += `<tr><td><button class="link" data-p="${esc(k)}">${esc(disp(x.r))}</button>${x.r.diag.done ? "" : ` <span class="small muted">(not finished)</span>`}</td>${STRANDS.map(s => `<td>${st(x.sc[s.id].status)}<br><span class="small muted">${x.sc[s.id].answered ? x.sc[s.id].right + "/" + x.sc[s.id].total : ""}</span></td>`).join("")}
+      <td class="small">${done.length ? esc(done.join(", ")) : "<span class=muted>none yet</span>"}</td><td class="c">${Math.round((x.r.secs || 0) / 60)}</td></tr>`;
+  });
+  h += `</tbody></table></div>`;
+  $("#view").innerHTML = h;
+  document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => showPupil(b.dataset.p));
+}
+
+function showPupil(k) {
+  const r = tst.pupils[k]; if (!r) return; const sc = scoreRecord(r);
+  let h = `<h2 id="dh">${esc(disp(r))}</h2><div class="row noprint"><button id="dClose">Close</button><button id="dDel">Remove this pupil</button></div>`;
+  h += `<h3>Skills</h3><table><tbody>${STRANDS.map(s => `<tr><td>${esc(s.name)}</td><td>${st(sc[s.id].status)}</td><td class="c">${sc[s.id].answered ? sc[s.id].right + " / " + sc[s.id].total : ""}</td></tr>`).join("")}</tbody></table>`;
+  const b = sc.bound; if (b.answered) h += `<p class="small">Run-ons: spotted ${b.spot.right} of ${b.spot.total}, fixed ${b.fix.right} of ${b.fix.total}.</p>`;
+  const wrong = DIAG.filter(it => r.diag.answers[it.id] !== undefined && !markItem(it, r.diag.answers[it.id]).ok);
+  h += `<h3>Questions to talk about (${wrong.length})</h3>`;
+  if (wrong.length) h += `<table><thead><tr><th>Question</th><th>Their answer</th><th>Right answer</th><th>Slip</th></tr></thead><tbody>${wrong.map(it => {
+    const a = r.diag.answers[it.id], m = markItem(it, a);
+    return `<tr><td>${esc(it.q)}${it.text && it.type !== "stops" ? `<br><b>${esc(it.text)}</b>` : ""}</td><td class="wrong">${esc(answerText(it, a))}</td><td class="right">${esc(rightText(it))}</td><td class="small">${m.tags.map(t => esc(TAGS[t] ? TAGS[t].label : t)).join("; ")}</td></tr>`;
+  }).join("")}</tbody></table>`;
+  else h += `<p>None.</p>`;
+  const unanswered = DIAG.filter(it => r.diag.answers[it.id] === undefined).length;
+  if (unanswered) h += `<p class="muted">${unanswered} question${unanswered > 1 ? "s" : ""} not answered yet.</p>`;
+  h += `<h3>Practice</h3>`;
+  const ps = STRANDS.filter(s => r.practice[s.id]);
+  h += ps.length ? `<ul>${ps.map(s => { const p = r.practice[s.id], list = PRACTICE[s.id]; const first = list.filter(it => p.items[it.id] && p.items[it.id].first).length, shown = list.filter(it => p.items[it.id] && p.items[it.id].shown).length, done = list.filter(it => p.items[it.id] && p.items[it.id].done).length;
+    return `<li><b>${esc(s.name)}:</b> ${done} of ${list.length} done${p.done ? " (finished)" : ""}, ${first} right first time${shown ? `, answer shown on ${shown}` : ""}.</li>`; }).join("")}</ul>` : `<p class="muted">No practice yet.</p>`;
+  h += `<h3>Writing${r.writing.prompt ? ": " + esc(r.writing.prompt) : ""}</h3>`;
+  if (r.writing.done) {
+    const w = analyseWriting(r.writing.text);
+    h += `<div class="story">${esc(r.writing.text)}</div><p class="small">${w.sentences} sentences, ${w.words} words, longest ${w.longest} words, "and then" ${w.andThen} times.</p>`;
+    if (w.longRuns.length) h += `<p class="small"><b>Possible run-ons:</b></p><ul class="small">${w.longRuns.map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
+    if (w.splices.length) h += `<p class="small"><b>Possible comma splices:</b></p><ul class="small">${w.splices.map(s => `<li>${esc(s)}</li>`).join("")}</ul>`;
+  } else h += `<p class="muted">${r.writing.skipped ? "Skipped." : "Not done yet."}</p>`;
+  $("#pupilSheet").innerHTML = h; $("#mPupil").classList.add("open"); $("#dClose").focus();
+  $("#dClose").onclick = () => $("#mPupil").classList.remove("open");
+  $("#dDel").onclick = () => { if (confirm(`Remove ${disp(r)} from this summary?`)) { delete tst.pupils[k]; save(); $("#mPupil").classList.remove("open"); render(); } };
+}
+render();
+</script>
+</body>
+</html>
