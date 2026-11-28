@@ -50,11 +50,13 @@ ol.steps{padding-left:1.4em}ol.steps li{margin:.3em 0}
 .judge button{min-height:64px;font-size:1.15rem}
 .judge button[aria-pressed=true]{background:var(--pick);color:var(--ink);border-color:var(--green);border-width:3px}
 .judge button[aria-pressed=true]::before{content:"✓ "}
-.stops{font-size:1.5rem;line-height:2.4;background:var(--plain);border:2px solid var(--line);border-radius:14px;padding:.6rem 1rem;margin:.8rem 0}
-.stops .w{white-space:nowrap}
-.gap{min-height:44px;min-width:34px;padding:0 .15em;margin:0 .05em;border:2px dashed var(--line);border-radius:8px;background:transparent;vertical-align:middle;font-size:1.4rem;line-height:1;font-weight:800;color:var(--deep)}
+/* Full-stop questions: the sentence reads as normal text; a tap box sits under each space between words */
+.stops{font-size:1.5rem;line-height:1.4;background:var(--plain);border:2px solid var(--line);border-radius:14px;padding:.7rem 1.2rem .2rem;margin:.8rem 0}
+.stops .tok{display:inline-block;position:relative;margin:0 .45em 52px 0;white-space:nowrap;min-width:22px}
+.gap{position:absolute;top:calc(100% + 6px);left:calc(100% + .36em);transform:translateX(-50%);min-height:40px;height:40px;width:28px;min-width:0;padding:0;border:2px dashed var(--line);border-radius:8px;background:transparent;font-size:1.2rem;line-height:1;font-weight:800;color:var(--deep);z-index:1}
+.gap:hover{background:var(--card)}
 .gap[aria-pressed=true]{border-style:solid;border-color:var(--green);background:var(--pick);color:var(--deep)}
-.gap[aria-pressed=true]::before{content:"."}
+.gap[aria-pressed=true]::before{content:"●";font-size:.55em}
 .prog{display:flex;align-items:center;gap:12px;color:var(--soft);font-weight:600;margin-top:.6rem}
 .prog .track{flex:1;height:12px;border:2px solid var(--line);border-radius:999px;overflow:hidden}
 .prog .fill{height:100%;background:var(--green)}

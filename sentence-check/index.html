@@ -98,15 +98,16 @@ function itemHTML(it, val, locked) {
     h += `<div class="opts" role="group" aria-label="Choices">${it.opts.map((o, i) => `<button data-opt="${i}" aria-pressed="${val === i}" ${locked ? "disabled" : ""}><span class="tick" aria-hidden="true"></span><span>${esc(o.t)}</span></button>`).join("")}</div>`;
   } else if (it.type === "stops") {
     const set = new Set(val || []); const tk = stopsTokens(it.text);
-    h += `<p class="muted">Tap the space between two words to put a full stop there. Tap again to take it away. The capital letter is added for you.</p><div class="stops">`;
+    h += `<p class="muted">Tap a box under the gap between two words to put a full stop there. Tap again to take it away. The capital letter is added for you.</p><div class="stops">`;
     tk.forEach((w, i) => {
+      /* the sentence reads normally; each tap box sits under the space after its word */
       let x = w; if (i > 0 && set.has(i - 1)) x = x.charAt(0).toUpperCase() + x.slice(1);
-      if (set.has(i)) x = x.replace(/,$/, "");
-      h += `<span class="w">${esc(x)}`;
+      if (set.has(i)) x = x.replace(/,$/, "") + ".";
+      h += `<span class="tok">${esc(x)}`;
       if (i < tk.length - 1) h += `<button class="gap" data-gap="${i}" aria-pressed="${set.has(i)}" aria-label="Full stop after ${esc(w.replace(/,$/, ""))}" ${locked ? "disabled" : ""}></button>`;
       h += `</span> `;
     });
-    h += `</div><p class="small muted">Your sentence: <span id="stopsNow">${esc(stopsRender(it.text, set))}</span></p>`;
+    h += `</div>`;
   } else if (it.type === "write") {
     h += `<div class="sentence">${esc(it.text)}</div><label for="wr">Write your answer</label><textarea id="wr" style="min-height:5em" ${locked ? "disabled" : ""} spellcheck="false" autocomplete="off">${esc(val || "")}</textarea>`;
   }
