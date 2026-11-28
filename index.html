@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>English activities</title>
+<style>
+:root{color-scheme:light;--bg:#f3f3f3;--ink:#212121;--soft:#4f4f4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.5 Arial,"Segoe UI",sans-serif}
+main{max-width:900px;margin:0 auto;padding:48px 20px}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.1;margin:0 0 8px}
+p.lead{margin:0 0 32px;color:var(--soft)}
+.card{background:#fff;border:2px solid #212121;border-radius:14px;padding:24px;display:grid;grid-template-columns:200px 1fr;gap:24px;align-items:center}
+@media(max-width:620px){.card{grid-template-columns:1fr}}
+.card h2{margin:0 0 6px;font-size:28px}
+.card p{margin:0 0 14px}
+.links{display:flex;flex-wrap:wrap;gap:10px}
+a.btn{display:inline-flex;align-items:center;min-height:48px;padding:8px 18px;border-radius:12px;color:#fff;font-weight:700;text-decoration:none}
+a.bh{background:#008741}a.cns{background:#1f4e79}
+a.btn:focus-visible{outline:3px solid #1a6fd6;outline-offset:2px}
+footer{margin-top:40px;color:var(--soft);font-size:15px}
+</style>
+</head>
+<body>
+<main>
+  <h1>English activities</h1>
+  <p class="lead">Reusable whole-class activities for the interactive whiteboard. Pick your school’s style; you can switch inside each activity.</p>
+  <section class="card">
+    <svg viewBox="0 0 200 120" role="img" aria-label="Two character lines moving apart through a text">
+      <rect x="0" y="0" width="200" height="120" rx="10" fill="#fff" stroke="#bbb"/>
+      <line x1="10" x2="190" y1="60" y2="60" stroke="#999" stroke-dasharray="5 5"/>
+      <line x1="10" x2="190" y1="108" y2="108" stroke="#212121" stroke-width="2"/>
+      <polyline points="24,74 60,84 96,86 132,80 176,98" fill="none" stroke="#212121" stroke-width="3" stroke-linejoin="round"/>
+      <polyline points="24,66 60,48 96,34 132,26 176,14" fill="none" stroke="#212121" stroke-width="3" stroke-dasharray="7 4" stroke-linejoin="round"/>
+      <g fill="#1f4e79"><circle cx="24" cy="74" r="6"/><circle cx="60" cy="84" r="6"/><circle cx="96" cy="86" r="6"/><circle cx="132" cy="80" r="6"/><circle cx="176" cy="98" r="6"/></g>
+      <g fill="#fff" stroke="#1f4e79" stroke-width="2.5"><path d="M24 59l7 7-7 7-7-7z"/><path d="M60 41l7 7-7 7-7-7z"/><path d="M96 27l7 7-7 7-7-7z"/><path d="M132 19l7 7-7 7-7-7z"/><path d="M176 7l7 7-7 7-7-7z"/></g>
+    </svg>
+    <div>
+      <h2>Living graph</h2>
+      <p>Plot how a character changes through a text, one moment and one quotation at a time, with a second line to compare two characters. Includes An Inspector Calls and A Christmas Carol, a model answer and a handout.</p>
+      <div class="links"><a class="btn bh" href="living-graph/#broadland">Broadland style</a><a class="btn cns" href="living-graph/#cns">CNS style</a></div>
+    </div>
+  </section>
+  <footer>Activities you make are saved in the browser you use. Use <b>Save or load</b> inside an activity to keep a file in your OneDrive.</footer>
+</main>
+</body>
+</html>
